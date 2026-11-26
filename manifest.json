@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Linear 提单助手",
+  "version": "2.1",
+  "description": "快速给 Linear 提单，支持 AI 智能预填、自动截图、优先级、Assignee、标签、状态",
+  "permissions": [
+    "activeTab",
+    "clipboardRead",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>",
+    "https://api.linear.app/*",
+    "https://storage.googleapis.com/*",
+    "https://uploads.linear.app/*",
+    "https://api.openai.com/*",
+    "https://ws-dy0ydz5uf83fvkfe.cn-beijing.maas.aliyuncs.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["sniffer.js"],
+      "run_at": "document_start",
+      "world": "MAIN" 
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["popup.html"],
+      "matches": ["<all_urls>"]
+    }
+  ],
+  "action": {
+    "default_title": "Linear 提单助手"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}
