@@ -1,422 +1,116 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <style>
-    body {
-      width: 400px;
-      padding: 15px;
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-    .form-group {
-      margin-bottom: 12px;
-    }
-    label {
-      display: block;
-      font-size: 12px;
-      font-weight: 600;
-      color: #4a5568;
-      margin-bottom: 4px;
-    }
-    input[type="text"], textarea, select {
-      width: 100%;
-      padding: 8px;
-      border: 1px solid #cbd5e0;
-      border-radius: 4px;
-      box-sizing: border-box;
-      font-size: 13px;
-      background: white;
-    }
-    select {
-      cursor: pointer;
-      appearance: auto;
-    }
-    textarea {
-      min-height: 160px;
-      resize: vertical;
-      line-height: 1.5;
-    }
-    .labels-container {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      padding: 6px 0;
-    }
-    .label-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 10px;
-      border-radius: 12px;
-      font-size: 12px;
-      cursor: pointer;
-      border: 1.5px solid transparent;
-      user-select: none;
-      transition: all 0.15s ease;
-      color: #333;
-      font-weight: 500;
-    }
-    .label-tag.selected {
-      border-color: #333;
-      box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px currentColor;
-    }
-    .label-tag .color-dot {
-      display: inline-block;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-    }
-
-    /* 多截图区域 */
-    .screenshot-area {
-      border: 2px dashed #cbd5e0;
-      border-radius: 6px;
-      padding: 8px;
-      text-align: center;
-      position: relative;
-      background: #f7fafc;
-      min-height: 60px;
-      transition: border-color 0.2s;
-    }
-    .screenshot-area.dragover {
-      border-color: #5e6ad2;
-      background: #ebf0ff;
-    }
-    .screenshot-area.has-image {
-      border-style: solid;
-      border-color: #5e6ad2;
-      background: white;
-    }
-    .screenshot-area .placeholder {
-      color: #a0aec0;
-      font-size: 12px;
-      line-height: 1.4;
-    }
-    .screenshot-area .placeholder .key-hint {
-      display: inline-block;
-      background: #edf2f7;
-      padding: 1px 6px;
-      border-radius: 3px;
-      font-weight: 600;
-      font-size: 11px;
-      margin: 0 2px;
-    }
-    .screenshot-actions {
-      display: none;
-      position: absolute;
-      top: 4px;
-      right: 4px;
-      gap: 4px;
-    }
-    .screenshot-area.has-image .screenshot-actions {
-      display: flex;
-    }
-    .screenshot-actions button {
-      width: auto;
-      padding: 2px 8px;
-      font-size: 11px;
-      background: rgba(0,0,0,0.6);
-      color: white;
-      border: none;
-      border-radius: 3px;
-      cursor: pointer;
-    }
-    .screenshot-actions button:hover {
-      background: rgba(0,0,0,0.8);
-    }
-
-    /* 缩略图滚动容器 */
-    .thumbnails-container {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 6px;
-      width: 100%;
-      justify-content: center;
-    }
-    .thumb-item {
-      position: relative;
-      width: 80px;
-      height: 60px;
-      border-radius: 4px;
-      overflow: hidden;
-      border: 1.5px solid #e2e8f0;
-      flex-shrink: 0;
-    }
-    .thumb-item img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-    .thumb-item .thumb-remove {
-      position: absolute;
-      top: 1px;
-      right: 1px;
-      width: 16px;
-      height: 16px;
-      background: rgba(0,0,0,0.6);
-      color: white;
-      border: none;
-      border-radius: 50%;
-      font-size: 10px;
-      line-height: 16px;
-      text-align: center;
-      cursor: pointer;
-      padding: 0;
-    }
-    .thumb-item .thumb-remove:hover {
-      background: rgba(200,0,0,0.8);
-    }
-    .thumb-count {
-      font-size: 11px;
-      color: #5e6ad2;
-      font-weight: 600;
-    }
-    .logs-panel {
-      border: 1px solid #e2e8f0;
-      border-radius: 6px;
-      background: #f8fafc;
-      overflow: hidden;
-    }
-    .logs-header {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 7px 8px;
-      border: none;
-      background: transparent;
-      cursor: pointer;
-      font-size: 12px;
-      color: #4a5568;
-      text-align: left;
-    }
-    .logs-header strong {
-      color: #2d3748;
-    }
-    .logs-count {
-      color: #e53e3e;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-    .logs-body {
-      display: none;
-      border-top: 1px solid #e2e8f0;
-      padding: 8px;
-      max-height: 130px;
-      overflow: auto;
-      font-size: 11px;
-      line-height: 1.45;
-      color: #2d3748;
-    }
-    .logs-panel.expanded .logs-body {
-      display: block;
-    }
-    .log-item {
-      padding: 6px 0;
-      border-bottom: 1px solid #edf2f7;
-      word-break: break-all;
-    }
-    .log-item:last-child {
-      border-bottom: none;
-    }
-    .log-meta {
-      font-weight: 700;
-      color: #e53e3e;
-    }
-    .log-empty {
-      color: #718096;
-    }
-
-    /* AI 预填区域 */
-    .ai-row {
-      display: flex;
-      gap: 8px;
-    }
-    .ai-row input {
-      flex: 1;
-    }
-    .ai-row button {
-      width: auto;
-      padding: 8px 14px;
-      white-space: nowrap;
-      background-color: #10a37f;
-      font-size: 12px;
-      font-weight: 600;
-      border: none;
-      border-radius: 4px;
-      color: white;
-      cursor: pointer;
-    }
-    .ai-row button:hover {
-      background-color: #0d8c6d;
-    }
-    .ai-row button:disabled {
-      background-color: #a0aec0;
-      cursor: not-allowed;
-    }
-
-    button#submit-btn {
-      width: 100%;
-      padding: 10px;
-      background-color: #5e6ad2;
-      color: white;
-      border: none;
-      border-radius: 4px;
-      font-weight: 600;
-      cursor: pointer;
-      font-size: 13px;
-    }
-    button#submit-btn:hover {
-      background-color: #4b55b7;
-    }
-    button#submit-btn:disabled {
-      background-color: #a0aec0;
-      cursor: not-allowed;
-    }
-    #status-msg {
-      margin-top: 10px;
-      font-size: 12px;
-      text-align: center;
-      color: #718096;
-      word-break: break-all;
-    }
-    .progress-bar {
-      width: 100%;
-      height: 4px;
-      background: #e2e8f0;
-      border-radius: 2px;
-      margin-top: 8px;
-      overflow: hidden;
-      display: none;
-    }
-    .progress-bar.active {
-      display: block;
-    }
-    .progress-bar .fill {
-      height: 100%;
-      width: 0%;
-      background: #5e6ad2;
-      border-radius: 2px;
-      transition: width 0.3s;
-    }
-    .form-row {
-      display: flex;
-      gap: 10px;
-    }
-    .form-row .form-group.half {
-      flex: 1;
-    }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>跟班研墨</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="config.js"></script>
+  <script defer src="templates.js"></script>
+  <script defer src="prompts.js"></script>
+  <script defer src="linear.js"></script>
+  <script defer src="agent.js"></script>
+  <script defer src="annotator.js"></script>
+  <script defer src="assignee.js"></script>
+  <script defer src="popup.js"></script>
 </head>
 <body>
+  <header class="panel-header">
+    <img class="brand-mark" src="assets/issue-bot-avatar.png" alt="" width="32" height="32">
+    <div class="panel-title"><strong>跟班研墨</strong></div>
+    <button id="edit-templates" class="secondary" type="button" aria-haspopup="dialog">Issue模板</button>
+    <button id="close-panel" class="icon" type="button" aria-label="关闭跟班研墨">×</button>
+  </header>
 
-  <!-- 截图区域：支持多张截图（自动截图 + 粘贴添加 + 文件选取） -->
-  <div class="form-group">
-    <label>📸 截图（支持多张）</label>
-    <div class="screenshot-area" id="screenshot-area">
-      <div class="placeholder">
-        自动截取当前页面<br>
-        或 <span class="key-hint">⌘V</span> 粘贴添加
+  <main id="chat" aria-label="提单对话">
+    <section id="welcome">
+      <h1>遇到了什么问题？</h1>
+      <p>补充异常现象或复现步骤。发送后先查找相似 Issue。</p>
+    </section>
+    <div id="messages" role="log" aria-label="对话消息"></div>
+    <form id="draft" hidden>
+      <header><strong>Issue 草稿</strong><small id="draft-status">待确认</small></header>
+      <label>标题<input id="title" maxlength="250" required></label>
+      <label>描述<textarea id="description" rows="8" required></textarea></label>
+      <div class="field-grid">
+        <label>优先级<select id="priority"><option value="1">Urgent</option><option value="2">High</option><option value="3" selected>Medium</option><option value="4">Low</option><option value="0">No priority</option></select></label>
+        <label>状态<select id="state"><option value="">团队默认</option></select></label>
       </div>
-      <div class="screenshot-actions">
-        <button id="btn-reset-screenshot">✕ 全部清除</button>
+      <div class="assignee-field">
+        <label for="assignee-search">负责人</label>
+        <input id="assignee-search" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="assignee-options" autocomplete="off" placeholder="搜索姓名或邮箱">
+        <select id="assignee" hidden><option value="">未分配</option></select>
+        <ul id="assignee-options" role="listbox" aria-label="负责人搜索结果" hidden></ul>
+        <small id="assignee-no-results" role="status" hidden>没有匹配的负责人</small>
       </div>
-      <div class="thumbnails-container" id="thumbnails-container"></div>
-    </div>
-    <div style="display:flex; gap:6px; margin-top:6px; align-items:center;">
-      <button id="btn-add-screenshot" style="flex:1; padding:6px; font-size:12px; background:#edf2f7; border:1px solid #cbd5e0; border-radius:4px; cursor:pointer;">➕ 添加本地图片</button>
-      <input type="file" id="file-input" accept="image/*" multiple style="display:none">
-      <span id="thumb-count" class="thumb-count">0 张</span>
-    </div>
-  </div>
+      <fieldset id="label-options" hidden><legend>标签</legend><div id="labels" class="choice-list"></div></fieldset>
+      <button id="submit-issue" class="primary" type="submit">确认创建 Issue</button>
+    </form>
+  </main>
 
-  <div class="form-group">
-    <div class="logs-panel" id="logs-panel">
-      <button class="logs-header" id="logs-toggle" type="button">
-        <strong>浏览器错误日志</strong>
-        <span class="logs-count" id="logs-count">0 条</span>
-      </button>
-      <div class="logs-body" id="logs-body">
-        <div class="log-empty">暂无接口或控制台报错</div>
+  <form id="compose">
+    <div id="pending-images" class="pending-images"></div>
+    <div id="pending-network" class="network-evidence" hidden>
+      <div class="network-details"><p class="network-title"></p><ul></ul></div>
+      <button id="remove-network" class="icon" type="button" aria-label="移除 Network 报错">×</button>
+    </div>
+    <p id="notice" role="status" hidden></p>
+    <label class="sr-only" for="message">提单消息</label>
+    <textarea id="message" rows="2" maxlength="4000" placeholder="描述你遇到的问题…"></textarea>
+    <div class="compose-actions">
+      <button id="add-image" type="button" class="secondary"><span class="image-add-icon" aria-hidden="true"></span>添加图片</button>
+      <input id="image-files" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+      <button id="send" type="submit" class="primary">发送</button>
+    </div>
+  </form>
+
+  <dialog id="templates-dialog" aria-labelledby="templates-title">
+    <form id="templates-form">
+      <header><h2 id="templates-title">Issue 模板</h2></header>
+      <label>标题模板<input id="template-title" maxlength="250" required></label>
+      <div class="template-toolbar">
+        <label for="template-description">描述模板</label>
+        <button id="bold-template-text" type="button" class="secondary" aria-controls="template-description">加粗</button>
       </div>
-    </div>
-  </div>
+      <textarea id="template-description" rows="10" maxlength="4000" required></textarea>
+      <div id="template-variables" class="choice-list" aria-label="插入模板变量"></div>
+      <p id="template-error" role="alert" hidden></p>
+      <footer><button id="cancel-templates" type="button">取消</button><button class="primary" type="submit">保存模板</button></footer>
+    </form>
+  </dialog>
 
-  <!-- AI 智能预填区域 -->
-  <div class="form-group">
-    <div class="ai-row">
-      <input type="text" id="ai-hint" placeholder="💡 微提示（可选）：如「关注表格空数据」" />
-      <button id="btn-ai-fill">✨ AI 预填</button>
-    </div>
-  </div>
-
-  <div class="form-group">
-    <label for="title">Bug 标题</label>
-    <input type="text" id="title" placeholder="如：首页主按钮点击无响应">
-  </div>
-  <div class="form-group">
-    <label for="desc">复现步骤 / 详情</label>
-    <textarea id="desc" placeholder="1. 进入首页&#10;2. 点击XX按钮&#10;3. 预期... 实际..."></textarea>
-  </div>
-  <div class="form-row">
-    <div class="form-group half">
-      <label for="priority">优先级</label>
-      <select id="priority">
-        <option value="0">无优先级</option>
-        <option value="1">Urgent 🔥</option>
-        <option value="2">High</option>
-        <option value="3" selected>Medium</option>
-        <option value="4">Low</option>
-      </select>
-    </div>
-    <div class="form-group half">
-      <label for="assignee">Assignee</label>
-      <select id="assignee">
-        <option value="">不指定</option>
-      </select>
-    </div>
-  </div>
-  <div class="form-group">
-    <label for="status">状态</label>
-    <select id="status">
-      <option value="12c3abcc-dad7-4620-a887-0bd902a1b4a8" selected>Todo</option>
-    </select>
-  </div>
-  <div class="form-group">
-    <label for="labels">标签</label>
-    <div id="labels-container" class="labels-container"></div>
-  </div>
-
-  <button id="submit-btn">一键创建 Issue</button>
-  <div class="progress-bar" id="progress-bar"><div class="fill" id="progress-fill"></div></div>
-  <div id="status-msg"></div>
-
-  <!-- 图片预览弹窗 -->
-  <div id="preview-overlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:9999; justify-content:center; align-items:center; flex-direction:column;">
-    <div style="position:relative; max-width:95%; max-height:95%; display:flex; flex-direction:column; align-items:center;">
-      <button id="preview-close" style="position:absolute; top:-28px; right:0; background:none; border:none; color:white; font-size:22px; cursor:pointer; padding:4px;">✕</button>
-      <div style="display:flex; align-items:center; gap:12px; width:100%; justify-content:center;">
-        <button id="preview-prev" style="background:rgba(255,255,255,0.2); border:none; color:white; font-size:24px; cursor:pointer; border-radius:50%; width:36px; height:36px; display:none; align-items:center; justify-content:center; flex-shrink:0;">‹</button>
-        <div id="annotation-stage" style="position:relative; max-width:100%; max-height:80vh; cursor:crosshair;">
-          <img id="preview-img" style="max-width:100%; max-height:80vh; border-radius:4px; object-fit:contain; display:block; user-select:none;">
-          <canvas id="annotation-canvas" style="position:absolute; left:0; top:0; width:100%; height:100%; border-radius:4px;"></canvas>
+  <dialog id="annotator" class="fullscreen-image" aria-labelledby="annotator-title">
+    <div class="annotation-dialog">
+      <header class="image-toolbar">
+        <h2 id="annotator-title">截图标注</h2>
+      </header>
+      <p id="mark-hint">在截图上拖动以框选。按 Esc 保存并退出。</p>
+      <div class="image-stage">
+        <div class="image-surface">
+          <canvas id="annotation-canvas" aria-label="截图标注画布"></canvas>
+          <input id="mark-text" maxlength="80" aria-label="在截图上输入标注文字" placeholder="输入文字…" hidden>
         </div>
-        <button id="preview-next" style="background:rgba(255,255,255,0.2); border:none; color:white; font-size:24px; cursor:pointer; border-radius:50%; width:36px; height:36px; display:none; align-items:center; justify-content:center; flex-shrink:0;">›</button>
       </div>
-      <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
-        <span id="preview-counter" style="color:white; font-size:13px;"></span>
-        <button id="annotation-clear" style="background:rgba(255,255,255,0.18); border:1px solid rgba(255,255,255,0.35); color:white; font-size:12px; cursor:pointer; border-radius:4px; padding:4px 8px;">清除红框</button>
-        <button id="annotation-save" style="background:#e53e3e; border:none; color:white; font-size:12px; cursor:pointer; border-radius:4px; padding:5px 10px;">保存标注</button>
-      </div>
+      <footer class="image-toolbar annotation-toolbar" aria-label="截图编辑工具">
+        <div class="annotation-tools annotation-tool-group">
+          <button type="button" data-mode="rect" aria-pressed="true">框选</button>
+          <button type="button" data-mode="text" aria-pressed="false">加文字</button>
+          <button type="button" data-mode="arrow" aria-pressed="false">箭头</button>
+          <button type="button" id="undo-mark">撤销</button>
+        </div>
+        <div class="annotation-tools annotation-actions">
+          <button id="cancel-annotation" type="button">取消</button>
+          <button id="save-annotation" class="primary" type="button">保存并退出</button>
+        </div>
+      </footer>
     </div>
-  </div>
+  </dialog>
 
-  <script src="config.js"></script>
-  <script src="prompts.js"></script>
-  <script src="popup.js"></script>
+  <dialog id="image-preview" class="fullscreen-image" aria-labelledby="preview-title">
+    <div class="annotation-dialog">
+      <header class="image-toolbar"><h2 id="preview-title">预览截图</h2><button id="close-preview" type="button">关闭</button></header>
+      <div class="image-stage"><img id="preview-image" alt="聊天中的截图"></div>
+    </div>
+  </dialog>
 </body>
 </html>

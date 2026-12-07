@@ -41,6 +41,68 @@ if (!window.__LINEAR_LOGS_POOL__) {
     return String(target);
   };
 
+  // 从响应体里提取可检索的错误摘要：错误码、错误消息、traceId。
+  // 这些才是 Linear 查重时真正能命中的关键词，光有 "500" 搜不出任何东西。
+  const ERROR_KEY_PATTERN = /^(code|error|errorCode|error_code|errno|status|msg|message|detail|errorMessage|error_message|traceId|trace_id|requestId|request_id|reason)$/i;
+  // 这些 key 通常是包装层，内层才是真正的错误字段
+  const WRAPPER_KEY_PATTERN = /^(error|errors|data|result|response|payload)$/i;
+  const MAX_DETAIL_LENGTH = 200;
+  const MAX_BODY_LENGTH = 20000;
+
+  const pickErrorDetail = (value, depth) => {
+    if (value == null || depth > 3) return "";
+    if (typeof value === "string") return value.trim();
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    if (Array.isArray(value)) {
+      return value.map(item => pickErrorDetail(item, depth + 1)).filter(Boolean).join("; ");
+    }
+    if (typeof value !== "object") return "";
+    const parts = [];
+    let hasDirectField = false;
+    for (const [key, item] of Object.entries(value)) {
+      if (!ERROR_KEY_PATTERN.test(key)) continue;
+      const text = pickErrorDetail(item, depth + 1);
+      if (!text) continue;
+      hasDirectField = true;
+      // 包装层（error / errors / data ...）只取内层内容，不加 key 前缀
+      parts.push(WRAPPER_KEY_PATTERN.test(key) && typeof item === "object" ? text : `${key}=${text}`);
+    }
+    // 顶层没有可识别字段时，向下钻一层常见包装结构
+    if (!hasDirectField) {
+      for (const [key, item] of Object.entries(value)) {
+        if (!WRAPPER_KEY_PATTERN.test(key)) continue;
+        const text = pickErrorDetail(item, depth + 1);
+        if (text) parts.push(text);
+      }
+    }
+    return parts.join(", ");
+  };
+
+  const extractErrorDetail = (raw) => {
+    const text = String(raw || "").slice(0, MAX_BODY_LENGTH).trim();
+    if (!text) return "";
+    let detail = "";
+    try {
+      detail = pickErrorDetail(JSON.parse(text), 0);
+    } catch {
+      // 非 JSON：取首行，压缩空白
+      detail = text.split(/\r?\n/).find(line => line.trim()) || "";
+    }
+    detail = detail.replace(/\s+/g, " ").trim();
+    return detail.slice(0, MAX_DETAIL_LENGTH);
+  };
+
+  // 读取响应体但不能影响页面：clone 后异步读取，失败就静默跳过。
+  const readResponseDetail = (response, onDetail) => {
+    try {
+      const clone = response.clone();
+      clone.text().then(raw => {
+        const detail = extractErrorDetail(raw);
+        if (detail) onDetail(detail);
+      }).catch(() => {});
+    } catch {}
+  };
+
   const pushNetworkLog = (log) => {
     if (isNoise(log.url)) return;
     cleanExpired();
@@ -48,19 +110,11 @@ if (!window.__LINEAR_LOGS_POOL__) {
       url: log.url,
       method: log.method || "GET",
       status: log.status,
-      response: String(log.response || "").substring(0, 500),
+      detail: log.detail || "",
       time: new Date().toLocaleTimeString(),
       _ts: Date.now()
     });
     if (window.__LINEAR_LOGS_POOL__.network.length > MAX_LOG_SIZE) window.__LINEAR_LOGS_POOL__.network.shift();
-  };
-
-  const getXhrResponseText = (xhr) => {
-    try {
-      return xhr.responseText || xhr.statusText || "";
-    } catch (e) {
-      return xhr.statusText || "";
-    }
   };
 
   const originalFetch = window.fetch;
@@ -69,17 +123,15 @@ if (!window.__LINEAR_LOGS_POOL__) {
     const requestMethod = args[1]?.method || (args[0] instanceof Request ? args[0].method : "GET");
     try {
       const response = await originalFetch.apply(this, args);
-      if (!response.ok && !isNoise(requestUrl)) {
-        try {
-          const clone = response.clone();
-          const resText = await clone.text();
-          pushNetworkLog({
-            url: requestUrl,
-            method: requestMethod,
-            status: response.status,
-            response: resText
-          });
-        } catch (e) {}
+      if (response.status >= 400) {
+        const entry = { url: requestUrl, method: requestMethod, status: response.status };
+        pushNetworkLog(entry);
+        readResponseDetail(response, detail => {
+          if (isNoise(requestUrl)) return;
+          const pool = window.__LINEAR_LOGS_POOL__.network;
+          const target = pool.findLast(item => item.url === entry.url && item.status === entry.status && !item.detail);
+          if (target) target.detail = detail;
+        });
       }
       return response;
     } catch (error) {
@@ -87,7 +139,7 @@ if (!window.__LINEAR_LOGS_POOL__) {
         url: requestUrl,
         method: requestMethod,
         status: "FETCH_ERROR",
-        response: error?.message || String(error)
+        detail: extractErrorDetail(error?.message || "")
       });
       throw error;
     }
@@ -103,11 +155,16 @@ if (!window.__LINEAR_LOGS_POOL__) {
     this.addEventListener("loadend", function() {
       const meta = this.__linearAssistantMeta || {};
       if (this.status >= 400 && !isNoise(meta.url)) {
+        let detail = "";
+        try {
+          // responseType 为 "" 或 "text" 时才能安全读取文本
+          if (!this.responseType || this.responseType === "text") detail = extractErrorDetail(this.responseText);
+        } catch {}
         pushNetworkLog({
           url: meta.url,
           method: meta.method,
           status: this.status,
-          response: getXhrResponseText(this)
+          detail
         });
       }
     });
@@ -116,8 +173,7 @@ if (!window.__LINEAR_LOGS_POOL__) {
       pushNetworkLog({
         url: meta.url,
         method: meta.method,
-        status: "XHR_ERROR",
-        response: "XMLHttpRequest network error"
+        status: "XHR_ERROR"
       });
     });
     return originalXhrSend.apply(this, args);

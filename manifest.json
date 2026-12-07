@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Linear 提单助手",
-  "version": "2.1",
-  "description": "快速给 Linear 提单，支持 AI 智能预填、自动截图、优先级、Assignee、标签、状态",
+  "name": "跟班研墨",
+  "version": "2.2",
+  "description": "在浏览器右侧对话提单，支持自动截图、报错采集、Linear 查重和 Issue 模板",
   "permissions": [
     "activeTab",
     "clipboardRead",
@@ -31,8 +31,19 @@
       "matches": ["<all_urls>"]
     }
   ],
+  "icons": {
+    "16": "assets/issue-bot-avatar-16.png",
+    "32": "assets/issue-bot-avatar-32.png",
+    "48": "assets/issue-bot-avatar-48.png",
+    "128": "assets/issue-bot-avatar-128.png"
+  },
   "action": {
-    "default_title": "Linear 提单助手"
+    "default_title": "跟班研墨",
+    "default_icon": {
+      "16": "assets/issue-bot-avatar-16.png",
+      "24": "assets/issue-bot-avatar-24.png",
+      "32": "assets/issue-bot-avatar-32.png"
+    }
   },
   "background": {
     "service_worker": "background.js"

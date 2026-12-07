@@ -1,23 +1,4 @@
-// Background Service Worker
-// 用于中转 AI 请求，绕过 CORS 限制
-// （目前 AI 请求已改为 popup 直连，此文件仅处理表单状态持久化）
-
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  // 保存/恢复表单状态
-  if (request.type === "SAVE_FORM_STATE") {
-    chrome.storage.session.set({ formState: request.data }).then(() => sendResponse({ success: true }));
-    return true;
-  }
-  if (request.type === "LOAD_FORM_STATE") {
-    chrome.storage.session.get("formState").then((result) => sendResponse(result.formState || null));
-    return true;
-  }
-  if (request.type === "CLEAR_FORM_STATE") {
-    chrome.storage.session.remove("formState").then(() => sendResponse({ success: true }));
-    return true;
-  }
-
-  // 面板 iframe 内不一定能访问 chrome.tabs / chrome.scripting，统一由 background 代理
   if (request.type === "GET_ACTIVE_TAB") {
     resolveTargetTab(sender)
       .then(tab => sendResponse({ ok: true, tab: tab ? { id: tab.id, url: tab.url, windowId: tab.windowId } : null }))
@@ -31,7 +12,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
   }
   if (request.type === "GET_PAGE_ERROR_LOGS") {
-    getPageErrorLogs(request.tabId || sender.tab?.id)
+    resolveTargetTab(sender).then(tab => getPageErrorLogs(tab?.id))
       .then(logs => sendResponse({ ok: true, logs }))
       .catch(error => sendResponse({ ok: false, error: error?.message || String(error) }));
     return true;
@@ -50,23 +31,33 @@ const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 async function captureVisibleTab(sender) {
   const tab = await resolveTargetTab(sender);
   if (!tab) throw new Error("未找到当前标签页");
+  const verifyActive = async () => {
+    const [active] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
+    if (active?.id !== tab.id) throw new Error("截屏期间切换了标签页，请重新打开面板");
+  };
+  const capture = async () => {
+    await verifyActive();
+    const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+    await verifyActive();
+    return image;
+  };
   try {
-    return await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+    return await capture();
   } catch (error) {
     // Chrome 限制每秒最多 2 次截屏，等待后重试一次
     if (!/MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND/i.test(String(error?.message || error))) throw error;
     await wait(600);
-    return chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+    return capture();
   }
 }
 
 async function getPageErrorLogs(tabId) {
-  if (!tabId) return { network: [], console: [] };
+  if (!tabId) return { network: [] };
   const [result] = await chrome.scripting.executeScript({
     target: { tabId },
     world: "MAIN",
     func: () => {
-      const pool = window.__LINEAR_LOGS_POOL__ || { network: [], console: [] };
+      const pool = window.__LINEAR_LOGS_POOL__ || { network: [] };
       const now = Date.now();
       const maxAge = 3 * 60 * 1000;
       const clean = (items) => (Array.isArray(items) ? items : [])
@@ -76,20 +67,15 @@ async function getPageErrorLogs(tabId) {
           url: item.url ? String(item.url) : "",
           method: item.method ? String(item.method) : "",
           status: item.status !== undefined ? String(item.status) : "",
-          response: item.response ? String(item.response).slice(0, 500) : "",
-          message: item.message ? String(item.message).slice(0, 500) : "",
           time: item.time ? String(item.time) : ""
         }));
-      return {
-        network: clean(pool.network),
-        console: clean(pool.console)
-      };
+      return { network: clean(pool.network) };
     }
   });
-  return result?.result || { network: [], console: [] };
+  return result?.result || { network: [] };
 }
 
-// 点击插件图标：在当前页面注入浮动面板
+// 点击插件图标：在当前页面注入侧栏
 chrome.action.onClicked.addListener(async (tab) => {
   if (!tab?.id) return;
 
