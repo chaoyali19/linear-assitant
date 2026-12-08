@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56" aria-hidden="true">
+  <defs>
+    <clipPath id="avatar-clip"><circle cx="28" cy="28" r="28"/></clipPath>
+  </defs>
+  <g clip-path="url(#avatar-clip)">
+    <circle cx="28" cy="28" r="28" fill="#eeebfc"/>
+    <circle cx="28" cy="21.5" r="8.6" fill="#5144ad" fill-opacity=".82"/>
+    <path d="M28 32.6c8.6 0 15.6 6.2 15.6 13.9V56H12.4v-9.5c0-7.7 7-13.9 15.6-13.9z" fill="#5144ad" fill-opacity=".82"/>
+  </g>
+</svg>

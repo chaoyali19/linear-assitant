@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>跟班研墨</title>
   <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="weekly-report.css">
   <script defer src="config.js"></script>
   <script defer src="templates.js"></script>
   <script defer src="prompts.js"></script>
@@ -13,19 +14,41 @@
   <script defer src="annotator.js"></script>
   <script defer src="assignee.js"></script>
   <script defer src="popup.js"></script>
+  <script defer src="settings.js"></script>
+  <script defer src="weekly-report.js"></script>
 </head>
 <body>
   <header class="panel-header">
-    <img class="brand-mark" src="assets/issue-bot-avatar.png" alt="" width="32" height="32">
+    <button id="back-home" class="icon" type="button" aria-label="回到首页" title="回到首页" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <img class="brand-mark" src="assets/issue-bot-avatar.png" alt="" width="24" height="24">
     <div class="panel-title"><strong>跟班研墨</strong></div>
-    <button id="edit-templates" class="secondary" type="button" aria-haspopup="dialog">Issue模板</button>
-    <button id="close-panel" class="icon" type="button" aria-label="关闭跟班研墨">×</button>
+    <button id="toggle-weekly-report" class="icon" type="button" aria-controls="weekly-report" aria-pressed="false" aria-label="Bug 周报" title="Bug 周报">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 20h16M7.5 20v-5.5M12 20V7M16.5 20v-9"/></svg>
+    </button>
+    <button id="edit-templates" class="icon" type="button" aria-haspopup="dialog" aria-label="Issue 模板" title="Issue 模板">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="3.5" width="15" height="17" rx="2.4"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg>
+    </button>
+    <span class="header-divider" aria-hidden="true"></span>
+    <button id="open-settings" class="icon" type="button" aria-label="设置" title="设置" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+    <button id="close-panel" class="icon" type="button" aria-label="关闭跟班研墨" title="关闭跟班研墨">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
   </header>
 
   <main id="chat" aria-label="提单对话">
     <section id="welcome">
-      <h1>遇到了什么问题？</h1>
-      <p>补充异常现象或复现步骤。发送后先查找相似 Issue。</p>
+      <div class="home-hero"><h1>跟班研墨，我帮你</h1></div>
+      <div id="home-composer"></div>
+      <div class="home-scenes" aria-label="快捷场景">
+        <button type="button" class="home-scene" id="scene-weekly">总结本周 Bug</button>
+        <button type="button" class="home-scene" id="scene-open">查询未关闭 Bug</button>
+        <button type="button" class="home-scene" id="scene-priority">查询 Urgent / High Bug</button>
+      </div>
+      <button id="new-conversation" class="home-new" type="button" hidden>开始新对话</button>
     </section>
     <div id="messages" role="log" aria-label="对话消息"></div>
     <form id="draft" hidden>
@@ -47,6 +70,7 @@
       <button id="submit-issue" class="primary" type="submit">确认创建 Issue</button>
     </form>
   </main>
+  <main id="weekly-report" aria-label="Bug 周报" hidden></main>
 
   <form id="compose">
     <div id="pending-images" class="pending-images"></div>
@@ -56,13 +80,71 @@
     </div>
     <p id="notice" role="status" hidden></p>
     <label class="sr-only" for="message">提单消息</label>
-    <textarea id="message" rows="2" maxlength="4000" placeholder="描述你遇到的问题…"></textarea>
+    <textarea id="message" rows="2" maxlength="4000" placeholder="描述问题或粘贴报错截图，也可直接查询 Bug"></textarea>
     <div class="compose-actions">
-      <button id="add-image" type="button" class="secondary"><span class="image-add-icon" aria-hidden="true"></span>添加图片</button>
+      <button id="add-image" type="button" aria-label="添加图片" title="添加图片"></button>
       <input id="image-files" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
-      <button id="send" type="submit" class="primary">发送</button>
+      <button id="capture-evidence" type="button" class="evidence-capture" data-state="idle" title="自动截取当前页并收集 Console / Network 报错">
+        <span class="evidence-capture-icon" aria-hidden="true">
+          <svg class="capture-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 8h3l1.6-2.4A1 1 0 0 1 8.4 5h7.2a1 1 0 0 1 .8.4L18 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/>
+            <circle cx="12" cy="13" r="3.4"/>
+          </svg>
+          <span class="capture-spinner"></span>
+        </span>
+        <span class="evidence-capture-title">抓取证据</span>
+      </button>
+      <button id="send" type="submit" class="send-button" aria-label="发送" title="发送">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+      </button>
     </div>
+    <p id="capture-hint" class="capture-hint">自动截取当前页 + 收集 Console / Network 报错</p>
   </form>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <form id="settings-form">
+      <h2 id="settings-title">设置</h2>
+      <fieldset>
+        <legend>大模型</legend>
+        <label>API URL<input id="settings-model-url" type="url" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://example.com/v1"></label>
+        <label>API Key<input id="settings-model-key" type="password" maxlength="2048" autocomplete="off"></label>
+        <label>模型 ID<input id="settings-model" maxlength="200" autocomplete="off" spellcheck="false"></label>
+        <label>截图分析模型 ID<input id="settings-vision-model" maxlength="200" autocomplete="off" spellcheck="false"></label>
+        <small>支持 OpenAI 兼容接口的基础 URL 或完整请求 URL。使用自定义 URL 时可在这里填写对应的 Key。</small>
+      </fieldset>
+      <fieldset>
+        <legend>Linear</legend>
+        <label>API Key<input id="settings-linear-key" type="password" maxlength="200" autocomplete="off" spellcheck="false" placeholder="lin_api_..."></label>
+        <div class="settings-team">
+          <label for="settings-linear-team">团队</label>
+          <div class="settings-team-row">
+            <select id="settings-linear-team"></select>
+            <button id="load-linear-teams" type="button" class="secondary">读取团队</button>
+          </div>
+        </div>
+        <small>API Key 留空时使用内置配置。团队决定提单和 Bug 查询的目标团队，切换后会自动重新加载成员、状态和标签。</small>
+      </fieldset>
+      <fieldset>
+        <legend>未关闭 Bug · 查询条件</legend>
+        <div class="settings-group">
+          <span id="settings-status-title">状态</span>
+          <div id="settings-statuses" class="choice-list" role="group" aria-labelledby="settings-status-title"></div>
+        </div>
+        <div class="settings-group">
+          <span id="settings-priority-title">优先级</span>
+          <div id="settings-priorities" class="choice-list" role="group" aria-labelledby="settings-priority-title"></div>
+        </div>
+        <label>标题或描述关键词<input id="settings-bug-keyword" maxlength="200" autocomplete="off" placeholder="例如：产出物"></label>
+        <small>查询所选团队中带 Bug 标签的未关闭 Issue，留空时查询所有符合状态和优先级的 Bug。</small>
+      </fieldset>
+      <p id="settings-error" class="settings-error" role="alert" hidden></p>
+      <footer>
+        <button id="reset-settings" type="button">恢复默认</button>
+        <button id="cancel-settings" type="button">取消</button>
+        <button id="save-settings" type="submit" class="primary">保存设置</button>
+      </footer>
+    </form>
+  </dialog>
 
   <dialog id="templates-dialog" aria-labelledby="templates-title">
     <form id="templates-form">

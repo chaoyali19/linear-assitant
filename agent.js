@@ -93,15 +93,40 @@ function imageDataUrl(blob) {
   });
 }
 
-async function askIssueModel(context, images, systemPrompt) {
-  if (typeof OPENAI_API_KEY === "undefined" || !OPENAI_API_KEY || typeof OPENAI_BASE_URL === "undefined" || typeof OPENAI_MODEL === "undefined") {
-    throw new Error("请在 config.js 配置 AI 服务");
+function modelCompletionEndpoint(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("请输入有效的模型 API URL");
   }
-  const model = images.length && typeof OPENAI_VISION_MODEL !== "undefined" && OPENAI_VISION_MODEL
-    ? OPENAI_VISION_MODEL
-    : images.length && /\.aliyuncs\.com\//.test(OPENAI_BASE_URL) && OPENAI_MODEL === "deepseek-flash"
-      ? "qwen3-vl-plus"
-      : OPENAI_MODEL;
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.hash) {
+    throw new Error("模型 API URL 需使用 HTTP 或 HTTPS，凭证请填写在 API Key 字段");
+  }
+  const path = url.pathname.replace(/\/+$/, "");
+  url.pathname = path.endsWith("/chat/completions") ? path : path + "/chat/completions";
+  return url;
+}
+
+async function askIssueModel(context, images, systemPrompt) {
+  const settings = await getExtensionSettings();
+  const textModel = settings.model || (typeof OPENAI_MODEL !== "undefined" ? OPENAI_MODEL : "");
+  const defaultUrl = typeof OPENAI_BASE_URL !== "undefined" ? OPENAI_BASE_URL : "";
+  const defaultKey = typeof OPENAI_API_KEY !== "undefined" ? OPENAI_API_KEY : "";
+  if (!(settings.modelUrl || defaultUrl) || !textModel) throw new Error("请配置模型 API URL 和模型 ID");
+  const endpoint = modelCompletionEndpoint(settings.modelUrl || defaultUrl);
+  let apiKey = settings.modelKey;
+  if (!apiKey && defaultUrl) {
+    try {
+      if (endpoint.href === modelCompletionEndpoint(defaultUrl).href) apiKey = defaultKey;
+    } catch {
+      // 自定义地址仍可使用自己的凭证。
+    }
+  }
+  if (!apiKey && !settings.modelUrl) throw new Error("请配置模型 API Key");
+  const visionModel = settings.visionModel || (typeof OPENAI_VISION_MODEL !== "undefined" ? OPENAI_VISION_MODEL : "");
+  const compatibleModel = endpoint.hostname.endsWith(".aliyuncs.com") && textModel === "deepseek-flash" ? "qwen3-vl-plus" : textModel;
+  const model = images.length ? visionModel || compatibleModel : textModel;
   const text = JSON.stringify(context);
   const userContent = images.length ? [
     { type: "text", text },
@@ -115,9 +140,9 @@ async function askIssueModel(context, images, systemPrompt) {
     max_tokens: 8000
   };
   const request = async () => {
-    const response = await fetch(OPENAI_BASE_URL.replace(/\/$/, "") + "/chat/completions", {
+    const response = await fetch(endpoint.href, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${OPENAI_API_KEY}` },
+      headers: { "Content-Type": "application/json", ...(apiKey && { Authorization: `Bearer ${apiKey}` }) },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(55000)
     });
@@ -128,7 +153,10 @@ async function askIssueModel(context, images, systemPrompt) {
     delete body.response_format;
     ({ response, result } = await request());
   }
-  if (!response.ok || result.error) throw new Error(result.error?.message || `AI 请求失败（HTTP ${response.status}）`);
+  if (!response.ok || result.error) {
+    const message = result.error?.message || `AI 请求失败（HTTP ${response.status}）`;
+    throw new Error(apiKey ? message.replaceAll(apiKey, "***") : message);
+  }
   // 推理被截断时 content 通常为空，重试一次并抬高一倍的预算。
   if (result.choices?.[0]?.finish_reason === "length" && !result.choices[0].message?.content) {
     body.max_tokens *= 2;

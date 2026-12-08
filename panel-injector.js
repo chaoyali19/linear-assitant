@@ -65,6 +65,8 @@
   let ready = false;
   let imageOverlayOpen = false;
   let captureId = 0;
+  let capturing = false;
+  let restoreTimer;
   let toastTimer;
   let drag;
   frame.style.setProperty("display", "none", "important");
@@ -127,10 +129,11 @@
   });
   window.addEventListener("resize", updateDockWidth);
 
-  function requestCapture() {
+  function requestCapture(options = {}) {
     clearToast();
     const id = ++captureId;
-    frame.contentWindow.postMessage({ type: "PANEL_VISIBLE", id }, extensionOrigin);
+    frame.contentWindow.postMessage({ type: "PANEL_VISIBLE", id, ...options }, extensionOrigin);
+    return id;
   }
 
   function closePanel() {
@@ -138,6 +141,48 @@
     frame.style.setProperty("display", "none", "important");
     resizeForImage(false);
     frame.contentWindow.postMessage({ type: "PANEL_HIDDEN" }, extensionOrigin);
+  }
+
+  // 等浏览器真的把「面板已隐藏」的帧画出来，再触发截图。
+  // 只等一帧 rAF 是没用的：rAF 回调在绘制之前执行，截图此时仍是上一帧（带面板）。
+  function nextPaint() {
+    return new Promise(resolve => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      requestAnimationFrame(() => requestAnimationFrame(done));
+      // 后台标签页不触发 rAF 时兜底，避免一直卡在隐藏状态
+      setTimeout(done, 300);
+    });
+  }
+
+  // 抓取页面证据前先把插件自己的界面（侧栏 + 拖拽条）藏掉并等重绘完成，
+  // 这样截出来的永远只有网页本身，不会出现插件面板。
+  async function capturePage() {
+    if (capturing) return;
+    capturing = true;
+    try {
+      const wasVisible = frame.style.display !== "none" || grip.style.display !== "none";
+      frame.style.setProperty("display", "none", "important");
+      grip.style.setProperty("display", "none", "important");
+      updateDockWidth();
+      if (wasVisible) {
+        void frame.offsetWidth; // 强制同步布局，让隐藏立刻生效
+        await nextPaint();
+        await new Promise(resolve => setTimeout(resolve, 80)); // 再给合成器留一帧
+      }
+      const id = requestCapture({ capture: true });
+      clearTimeout(restoreTimer);
+      // 万一截图请求没有回音，别把侧栏永久藏起来
+      restoreTimer = setTimeout(() => {
+        if (id === captureId && frame.style.display === "none") showPanel();
+      }, 12000);
+    } finally {
+      capturing = false;
+    }
   }
 
   function resizeForImage(fullscreen) {
@@ -159,7 +204,12 @@
       showSuccessToast();
     }
     if (event.data?.type === "IMAGE_OVERLAY" && opened) resizeForImage(event.data.open === true);
+    if (event.data?.type === "RECAPTURE_PAGE" && opened && ready && !imageOverlayOpen) {
+      // 手动抓证据时先隐藏侧栏并等待重绘，避免把面板本身截进图里。
+      void capturePage();
+    }
     if (event.data?.type === "SCREENSHOT_DONE" && opened && event.data.id === captureId && frame.style.display === "none") {
+      clearTimeout(restoreTimer);
       showPanel();
     }
   });

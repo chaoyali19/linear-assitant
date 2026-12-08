@@ -19,18 +19,31 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 });
 
-// 消息来自嵌在网页里的面板 iframe 时，sender.tab 就是宿主页面；否则取当前窗口的活动标签页
+// 消息来自嵌在网页里的面板 iframe 时，sender.tab 就是宿主页面；
+// 注意要排除插件自己的页面（popup.html 被单独开成标签页时，sender.tab 就是它），
+// 否则会把插件界面截进证据里。
+const ownPagePrefix = `chrome-extension://${chrome.runtime.id}/`;
+const isOwnPage = url => String(url || "").startsWith(ownPagePrefix);
+// chrome://、edge://、devtools:// 等浏览器内置页无法截图，也不该作为目标
+const isBrowserPage = url => /^(chrome|edge|brave|opera|vivaldi|about|devtools|view-source):/i.test(String(url || ""));
+
 async function resolveTargetTab(sender) {
-  if (sender?.tab?.id) return sender.tab;
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  return tab || null;
+  if (sender?.tab?.id && !isOwnPage(sender.tab.url)) return sender.tab;
+  const [focused] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (focused?.id && !isOwnPage(focused.url)) return focused;
+  // 兜底：任一窗口里的活动网页标签，仍然跳过插件自己的页面
+  const actives = await chrome.tabs.query({ active: true });
+  return actives.find(tab => !isOwnPage(tab.url)) || null;
 }
 
 const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function captureVisibleTab(sender) {
   const tab = await resolveTargetTab(sender);
-  if (!tab) throw new Error("未找到当前标签页");
+  if (!tab) throw new Error("未找到可截图的网页标签页");
+  // 双保险：插件页面 / 浏览器内置页一律不截，避免把插件界面当成页面证据
+  if (isOwnPage(tab.url)) throw new Error("当前标签页是插件页面，请在网页中截图");
+  if (isBrowserPage(tab.url)) throw new Error("浏览器内置页面无法截图，请切换到网页后再试");
   const verifyActive = async () => {
     const [active] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
     if (active?.id !== tab.id) throw new Error("截屏期间切换了标签页，请重新打开面板");

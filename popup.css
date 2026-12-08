@@ -31,19 +31,85 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover:not(:disabled) { background: #433696; }
 button.secondary { background: var(--highlight); border-color: #dad3f7; color: var(--accent); font-weight: 600; }
 button.secondary:hover:not(:disabled) { background: #e2dcfa; }
-button.icon { min-width: 28px; color: var(--muted); font-size: 18px; line-height: 20px; padding: 3px 6px; }
-.panel-header { display: flex; align-items: center; gap: 7px; padding: 11px 12px; border-bottom: 1px solid var(--line); }
+/* 顶栏动作统一为 28×28 图标按钮：常态无底色无描边，hover 才出底色 */
+button.icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 400;
+}
+button.icon svg { display: block; width: 18px; height: 18px; }
+button.icon:hover:not(:disabled) { background: var(--highlight); color: #242338; }
+button.icon[aria-pressed="true"] { background: var(--accent); color: #fff; }
+button.icon[aria-pressed="true"]:hover:not(:disabled) { background: #433696; color: #fff; }
+#back-home svg { width: 20px; height: 20px; }
+#close-panel:hover:not(:disabled) { background: #fae8ed; color: #963649; }
+.panel-header { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--line); }
 .brand-mark { flex: none; display: block; object-fit: contain; border-radius: 50%; }
 .panel-title { min-width: 0; flex: 1; }
-.panel-title strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#edit-templates { flex: none; }
+.panel-title strong { display: block; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.header-divider { flex: none; width: 1px; height: 18px; margin: 0 2px; background: var(--line); }
+body[data-view="weekly"] :is(#chat, #compose) { display: none; }
+/* 从首页直接进周报时 data-home 仍是 true，上面的首页规则特异性相同且靠后，会把它顶回 flex 显示，
+   导致首页大标题叠在周报上，这里补一条更具体的规则压住。 */
+body[data-home="true"][data-view="weekly"] :is(#chat, #compose) { display: none; }
 #chat { min-width: 0; overflow: hidden auto; padding: 13px; }
 #welcome { padding: 13px 2px; }
 #welcome p { color: var(--muted); margin-top: 5px; }
 #messages { display: flex; flex-direction: column; gap: 9px; }
+
+/* 首页：居中大标题 + 胶囊场景 + 大输入框 + 推荐问法 */
+body[data-home="true"] #chat {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: 18px 16px 26px;
+}
+body[data-home="true"] #messages, body[data-home="true"] #draft { display: none; }
+body[data-home="true"] #welcome {
+  display: grid;
+  justify-items: center;
+  width: min(100%, 560px);
+  margin: auto;
+  padding: 0;
+}
+.home-hero { margin-bottom: 18px; text-align: center; }
+.home-hero h1 { font-size: clamp(22px, 7vw, 30px); font-weight: 700; letter-spacing: -.02em; color: #1c1b28; }
+/* 输入框下方的一行场景快捷按钮 */
+.home-scenes {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.home-scene {
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.home-scene:hover:not(:disabled) { border-color: #c9c0f0; background: var(--highlight); color: var(--accent); }
+#home-composer { width: 100%; }
 .message { min-width: 0; display: grid; gap: 5px; overflow-wrap: anywhere; }
 .message p { white-space: pre-wrap; }
-.message.user { align-self: end; max-width: 93%; background: var(--highlight); border-radius: 10px 10px 3px 10px; padding: 7px 10px; }
+.message.user { align-self: end; max-width: 96%; display: flex; align-items: flex-start; justify-content: flex-end; gap: 6px; }
+.message.user .message-body { min-width: 0; display: grid; gap: 5px; background: var(--highlight); border-radius: 10px 10px 3px 10px; padding: 7px 10px; }
+.user-avatar { flex: none; display: block; width: 28px; height: 28px; border-radius: 50%; background: var(--highlight); }
 .message.agent { position: relative; padding-left: 36px; min-height: 30px; }
 .agent-avatar { position: absolute; inset: 0 auto auto 0; display: block; object-fit: contain; border-radius: 50%; }
 .agent-name { font-size: 15px; font-weight: 600; }
@@ -58,11 +124,54 @@ button.icon { min-width: 28px; color: var(--muted); font-size: 18px; line-height
 .match-list { margin: 2px 0; padding: 0; display: grid; gap: 5px; list-style: none; }
 .issue-match { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 7px 9px; }
 .issue-match small { display: block; }
+.bug-overview { display: grid; gap: 5px; }
+/* 周报回复下方的跳转按钮 */
+.report-jump {
+  justify-self: start;
+  margin-top: 2px;
+  padding: 6px 12px;
+  border: 1px solid #dad3f7;
+  border-radius: 999px;
+  background: var(--highlight);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.report-jump:hover:not(:disabled) { border-color: #c9c0f0; background: #e2dcfa; }
 .agent-progress { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 14px; }
 .agent-progress li { display: flex; gap: 7px; }
 .agent-progress li::before { content: "·"; color: var(--accent); font-weight: 700; }
 #draft { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 10px; margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 #draft header, .compose-actions, dialog footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+
+/* 抓取证据：和「添加图片」同级的工具动作，只有相机图标带 accent 色做区分 */
+.evidence-capture {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.evidence-capture:hover:not(:disabled) { border-color: #c9c0f0; background: var(--highlight); }
+.evidence-capture-icon { flex: none; display: grid; place-items: center; width: 15px; height: 15px; }
+.capture-camera { display: block; width: 15px; height: 15px; }
+.capture-spinner { display: none; width: 12px; height: 12px; border: 1.6px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: capture-spin .8s linear infinite; }
+.evidence-capture[data-state="busy"] .capture-camera { display: none; }
+.evidence-capture[data-state="busy"] .capture-spinner { display: block; }
+.evidence-capture[data-state="done"] { color: #1f6f52; border-color: #cfe6db; }
+.evidence-capture[data-state="fail"] { color: #a2384c; border-color: #f0d5db; }
+.evidence-capture:disabled { opacity: 1; }
+.evidence-capture[data-state="busy"]:disabled, .evidence-capture[data-state="done"]:disabled { opacity: .82; }
+@keyframes capture-spin { to { transform: rotate(360deg); } }
+.capture-hint { display: none; color: var(--muted); font-size: 11px; line-height: 1.45; margin-top: 2px; }
 #draft label, dialog label { display: grid; gap: 3px; color: var(--muted); font-size: 14px; }
 #draft :is(input, textarea, select), dialog :is(input, textarea) { width: 100%; color: #242338; font-size: 15px; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
@@ -78,6 +187,34 @@ legend { padding: 0; color: var(--muted); font-size: 14px; }
 .label-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--label-color); }
 #compose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; max-height: 48dvh; overflow: hidden auto; align-content: start; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--surface); }
 #message { width: 100%; min-height: 50px; max-height: 23dvh; }
+body[data-home="true"] #compose {
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  padding: 12px 14px 9px;
+  gap: 8px;
+  border: 1px solid #e6e5ee;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 6px 26px #2423380d;
+}
+/* 首页输入框：单行起高，随内容自动长高（上限由 JS 设置），超出则内部滚动 */
+body[data-home="true"] #message {
+  min-height: 26px;
+  max-height: 30dvh;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-y: hidden;
+  resize: none;
+}
+body[data-home="true"] #message::placeholder { color: #9391a5; }
+body[data-home="true"] .compose-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0; }
+/* 首页态只加一点强调（浅紫胶囊 + 一行说明），不再是独占整行的黑块 */
+body[data-home="true"] #capture-evidence { background: var(--highlight); border-color: #dad3f7; }
+body[data-home="true"] .capture-hint { display: block; }
 .pending-images { display: flex; flex-wrap: wrap; gap: 5px; }
 .pending-images:empty { display: none; }
 .image-chip, .network-evidence { display: flex; align-items: flex-start; gap: 4px; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 4px; min-width: 0; }
@@ -87,15 +224,32 @@ legend { padding: 0; color: var(--muted); font-size: 14px; }
 .message-evidence .network-details { padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .network-title { color: var(--accent); }
 .network-details ul { margin: 5px 0 1px; padding: 0 0 0 16px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
-#add-image { display: inline-flex; align-items: center; gap: 6px; }
-.image-add-icon { position: relative; width: 16px; height: 14px; flex: none; border: 1.5px solid currentColor; border-radius: 3px; }
-.image-add-icon::before { content: ""; position: absolute; top: 2px; left: 2px; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
-.image-add-icon::after { content: ""; position: absolute; right: 1px; bottom: 1px; left: 1px; height: 6px; background: currentColor; clip-path: polygon(0 100%, 32% 35%, 52% 72%, 73% 0, 100% 100%); }
+/* 添加图片：两个视图统一为 32px 「+」圆钮，与「抓取证据」同高 */
+#add-image { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: #fff; color: #242338; font-size: 20px; font-weight: 400; line-height: 1; }
+#add-image::before { content: "+"; }
+#add-image:hover:not(:disabled) { border-color: #c9c0f0; background: var(--highlight); color: var(--accent); }
+#send { display: grid; place-items: center; width: 34px; height: 34px; margin-left: auto; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: #fff; flex: none; }
+#send svg { width: 16px; height: 16px; }
+#send:hover:not(:disabled) { background: #433696; }
+#send:disabled { background: #eceaf3; color: #a9a7b8; opacity: 1; }
+.home-new { justify-self: center; margin-top: 14px; padding: 6px 12px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; }
+.home-new:hover:not(:disabled) { background: var(--highlight); color: var(--accent); }
 #notice, #template-error { color: #963649; font-size: 14px; overflow-wrap: anywhere; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 dialog { width: calc(100% - 20px); max-width: 620px; max-height: 94dvh; padding: 12px; border: 1px solid var(--line); border-radius: 12px; color: inherit; }
 dialog::backdrop { background: #26223765; }
 dialog form, .annotation-dialog { display: grid; gap: 8px; }
+#settings-form fieldset { display: grid; gap: 8px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; }
+#settings-form legend { padding-inline: 4px; font-weight: 600; color: inherit; }
+#settings-form .settings-group { display: grid; gap: 3px; }
+#settings-form .choice-list label { display: inline-flex; align-items: center; gap: 4px; }
+#settings-form input[type="checkbox"] { width: auto; accent-color: var(--accent); }
+#settings-form select { width: 100%; }
+#settings-form .settings-team { display: grid; gap: 3px; }
+#settings-form .settings-team-row { display: flex; align-items: center; gap: 6px; }
+#settings-form .settings-team-row select { flex: 1 1 auto; }
+#settings-form .settings-team-row button { flex: none; padding-inline: 10px; white-space: nowrap; }
+.settings-error { color: #963649; font-size: 14px; }
 .template-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 #bold-template-text { padding: 3px 8px; font-size: 14px; }
 dialog footer { justify-content: end; }

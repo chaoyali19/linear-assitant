@@ -21,7 +21,9 @@ let matchingDecision;
 let continueAfterMatches = false;
 let busy = false;
 let submitted = false;
+let presetReportIntent = false;
 let captureSequence = 0;
+let captureShotId = null;
 let submission;
 let aiLabels;
 
@@ -33,6 +35,49 @@ function showNotice(text) {
   el("notice").textContent = text;
   el("notice").hidden = !text;
 }
+
+// 顶栏返回键：周报 → 对话 → 首页。首页态（且不在周报）隐藏。
+function syncHeader() {
+  const home = document.body.dataset.home === "true";
+  const weekly = document.body.dataset.view === "weekly";
+  el("back-home").hidden = home && !weekly;
+  el("new-conversation").hidden = !home || !el("messages").children.length;
+}
+
+// 首页输入框高度自适应：从单行起随内容长高，最多占视口 30%，再高就内部滚动。
+function autosizeMessage() {
+  if (document.body.dataset.home !== "true") {
+    messageField.style.height = "";
+    messageField.style.overflowY = "";
+    return;
+  }
+  const max = Math.round(window.innerHeight * 0.3);
+  messageField.style.height = "auto";
+  const needed = messageField.scrollHeight;
+  messageField.style.height = Math.min(needed, max) + "px";
+  messageField.style.overflowY = needed > max ? "auto" : "hidden";
+}
+
+// 首页态把输入框移进欢迎区居中；进入对话后移回页面底部。
+function showHome() {
+  document.body.dataset.home = "true";
+  el("home-composer").append(composeForm);
+  el("welcome").hidden = false;
+  syncHeader();
+  autosizeMessage();
+}
+
+function leaveHome() {
+  if (document.body.dataset.home !== "true") return;
+  delete document.body.dataset.home;
+  el("weekly-report").after(composeForm);
+  el("welcome").hidden = true;
+  autosizeMessage();
+  syncHeader();
+}
+
+// defer 脚本已保证 DOM 就绪，立即进入居中首页。
+showHome();
 
 function errorMessage(error) {
   return error?.name === "TimeoutError" ? "请求超时，请重试" : cleanText(error?.message, 250) || "操作失败，请重试";
@@ -66,8 +111,19 @@ function scrollChat() {
   chat.scrollTop = chat.scrollHeight;
 }
 
+// 用户消息右侧的通用头像
+function createUserAvatar() {
+  const avatar = document.createElement("img");
+  avatar.className = "user-avatar";
+  avatar.src = "assets/user-avatar.svg";
+  avatar.alt = "";
+  avatar.width = 28;
+  avatar.height = 28;
+  return avatar;
+}
+
 function appendMessage(role, text, details, error = false) {
-  el("welcome").hidden = true;
+  leaveHome();
   const panel = document.createElement("article");
   panel.className = `message ${role}${error ? " error" : ""}`;
   panel.setAttribute("aria-label", role === "user" ? "你" : assistantName);
@@ -82,8 +138,13 @@ function appendMessage(role, text, details, error = false) {
     name.className = "agent-name";
     name.textContent = assistantName;
     panel.append(avatar, name);
+    appendMessageContent(panel, text, details);
+  } else {
+    const body = document.createElement("div");
+    body.className = "message-body";
+    appendMessageContent(body, text, details);
+    panel.append(body, createUserAvatar());
   }
-  appendMessageContent(panel, text, details);
   el("messages").append(panel);
   scrollChat();
   return panel;
@@ -110,6 +171,7 @@ function setBusy(value, notice = "") {
   el("send").disabled = value;
   el("submit-issue").disabled = value;
   el("submit-issue").textContent = "确认创建 Issue";
+  el("back-home").disabled = value;
   showNotice(notice);
 }
 
@@ -146,6 +208,11 @@ function renderPendingImages() {
     preview.prepend(thumbnail);
     const remove = makeButton("×", () => {
       pendingImages = pendingImages.filter(item => item.id !== shot.id);
+      // 删掉自动抓取的截图后允许重新抓一次。
+      if (shot.id === captureShotId) {
+        captureShotId = null;
+        setCaptureState("idle");
+      }
       renderPendingImages();
     });
     remove.className = "icon";
@@ -185,35 +252,76 @@ function addImages(files) {
   renderPendingImages();
 }
 
-async function capturePage(id) {
-  resetConversation();
-  const capture = captureSequence;
-  try {
-    const [screenshot, logs, tab] = await Promise.allSettled([
-      chrome.runtime.sendMessage({ type: "CAPTURE_VISIBLE_TAB" }),
-      chrome.runtime.sendMessage({ type: "GET_PAGE_ERROR_LOGS" }),
-      chrome.runtime.sendMessage({ type: "GET_ACTIVE_TAB" })
-    ]);
-    if (capture !== captureSequence) return;
-    pageUrl = evidenceUrl(tab.value?.tab?.url);
+// 「抓取证据」是输入框旁的工具动作，状态靠图标 + 短文案表达，不再整块换色。
+let captureStateTimer;
 
-    const notices = [];
-    const result = screenshot.value;
-    if (result?.ok && result.dataUri) {
-      const blob = await fetch(result.dataUri).then(response => response.blob());
-      if (capture !== captureSequence) return;
-      pendingImages.unshift(newShot(blob));
-    } else {
-      notices.push("未能自动截屏，可手动添加或粘贴截图");
+function setCaptureState(state) {
+  const button = el("capture-evidence");
+  const title = {
+    idle: "抓取证据",
+    busy: "抓取中…",
+    done: "已抓取证据",
+    fail: "重试抓取"
+  }[state];
+  clearTimeout(captureStateTimer);
+  button.dataset.state = state;
+  button.querySelector(".evidence-capture-title").textContent = title;
+  // 抓取成功后本轮不再允许重复点击，避免重复截图堆积；只有失败才允许重试。
+  button.disabled = state === "busy" || state === "done";
+  button.setAttribute("aria-busy", String(state === "busy"));
+  if (state === "busy") captureStateTimer = setTimeout(() => setCaptureState("fail"), 8000);
+}
+
+// 只有用户主动点「抓取页面证据提Issue」时才截屏 / 读 Network 报错。
+async function collectPageEvidence(sequence) {
+  const [screenshot, logs] = await Promise.allSettled([
+    chrome.runtime.sendMessage({ type: "CAPTURE_VISIBLE_TAB" }),
+    chrome.runtime.sendMessage({ type: "GET_PAGE_ERROR_LOGS" })
+  ]);
+  if (sequence !== captureSequence) return;
+  const notices = [];
+  const result = screenshot.value;
+  if (result?.ok && result.dataUri) {
+    const blob = await fetch(result.dataUri).then(response => response.blob());
+    if (sequence !== captureSequence) return;
+    // 同一轮里再次抓取时替换上一次的自动截图，而不是累加。
+    if (captureShotId) pendingImages = pendingImages.filter(shot => shot.id !== captureShotId);
+    const shot = newShot(blob);
+    captureShotId = shot.id;
+    pendingImages.unshift(shot);
+  } else {
+    notices.push("未能自动截屏，可手动添加或粘贴截图");
+  }
+  if (logs.value?.ok) pendingNetwork = networkEvidence(logs.value.logs.network);
+  else {
+    pendingNetwork = [];
+    notices.push("未能读取当前页 Network 报错");
+  }
+  renderPendingImages();
+  renderPendingNetwork();
+  if (!busy) showNotice(notices.join("。"));
+  return notices;
+}
+
+// 打开面板时只回到干净首页，不再默认附加截图和错误信息。
+// SCREENSHOT_DONE 仍是侧栏显示的必要信号；capture=true 时来自手动抓证据请求。
+async function onPanelVisible(id, capture) {
+  if (!capture) resetConversation();
+  const sequence = captureSequence;
+  let captureFailed = false;
+  try {
+    const tab = await chrome.runtime.sendMessage({ type: "GET_ACTIVE_TAB" });
+    if (sequence !== captureSequence) return;
+    pageUrl = evidenceUrl(tab?.tab?.url);
+    if (capture) {
+      const notices = await collectPageEvidence(sequence) || [];
+      captureFailed = notices.length > 0;
     }
-    if (logs.value?.ok) pendingNetwork = networkEvidence(logs.value.logs.network);
-    else notices.push("未能读取当前页 Network 报错");
-    renderPendingImages();
-    renderPendingNetwork();
-    if (!busy) showNotice(notices.join("。"));
   } catch (error) {
-    if (capture === captureSequence) showNotice("读取页面证据失败：" + errorMessage(error));
+    captureFailed = true;
+    if (capture && sequence === captureSequence) showNotice("读取页面证据失败：" + errorMessage(error));
   } finally {
+    if (capture && sequence === captureSequence) setCaptureState(captureFailed ? "fail" : "done");
     parentMessage("SCREENSHOT_DONE", { id });
   }
 }
@@ -364,19 +472,21 @@ function displayMatches(issues, turn) {
     matchingDecision = undefined;
     continueAfterMatches = true;
     history.push({ role: "user", text: "已查看相似 Issue，请继续起草新 Issue。" });
-    void advanceConversation();
+    // 沿用当前这条回答的气泡和头像，结果追加在相似 Issue 列表下面，不另起一条。
+    void advanceConversation(turn.closest(".message") || undefined, true);
   });
   matchingDecision.className = "secondary";
   turn.append(matchingDecision);
 }
 
-async function advanceConversation(existingMessage) {
+async function advanceConversation(existingMessage, appendTurn = false) {
   if (busy || submitted) return;
   const conversation = captureSequence;
   const currentDraft = draftForm.hidden ? undefined : readDraft();
   setBusy(true);
   const panel = existingMessage || appendMessage("agent", "");
-  const turn = panel.querySelector(".agent-turn") || document.createElement("div");
+  // appendTurn：在同一个气泡里接着往下说（保留相似 Issue 列表），而不是复用并清空上一段
+  const turn = appendTurn ? document.createElement("div") : panel.querySelector(".agent-turn") || document.createElement("div");
   turn.className = "agent-turn";
   panel.classList.remove("error");
   const steps = document.createElement("ul");
@@ -390,6 +500,18 @@ async function advanceConversation(existingMessage) {
     step.append(label);
     steps.append(step);
     scrollChat();
+  };
+  // 结果出来后收起过程日志：中间的分析 / 搜索步骤不再挂着，只保留一行最终状态
+  const finishProgress = text => {
+    if (!text) {
+      steps.remove();
+      return;
+    }
+    const done = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = text;
+    done.append(label);
+    steps.replaceChildren(done);
   };
   progress(currentDraft ? "正在更新草稿…" : continueAfterMatches ? "正在根据现有证据生成 Issue 草稿…" : "正在分析 Issue 线索…");
   try {
@@ -415,16 +537,19 @@ async function advanceConversation(existingMessage) {
     if (conversation !== captureSequence) return;
     switch (action.action) {
       case "ask":
+        finishProgress();
         agentMessage(action.message, turn);
         break;
       case "matches":
+        finishProgress();
         displayMatches(action.issues, turn);
         break;
       case "draft":
         showDraft(action, turn);
-        progress("草稿已生成，可以编辑后提交。");
+        finishProgress("草稿已生成，可以编辑后提交。");
         break;
       case "edit":
+        finishProgress();
         applyDraftEdit(action.changes, currentDraft, turn);
         break;
     }
@@ -435,6 +560,7 @@ async function advanceConversation(existingMessage) {
       void advanceConversation(panel);
     });
     panel.classList.add("error");
+    finishProgress();
     appendMessageContent(turn, "分析未完成：" + errorMessage(error), retry);
   } finally {
     if (conversation === captureSequence) {
@@ -518,16 +644,136 @@ function sentMessageEvidence(shots, network) {
   return attachments;
 }
 
+messageField.addEventListener("input", autosizeMessage);
+window.addEventListener("resize", autosizeMessage);
+
 messageField.addEventListener("keydown", event => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   if (!event.repeat && !busy && !submitted) composeForm.requestSubmit();
 });
 
+// 周报回复下方跟一个跳转按钮，点开直接切到 Bug 报告视图（周报被打回对话后也能一键回去）
+function weeklyReportJump() {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "report-jump";
+  button.textContent = "查看 Bug 报告 →";
+  button.addEventListener("click", () => {
+    if (busy || submitted) return;
+    if (typeof weeklyAgent !== "undefined") weeklyAgent.open();
+  });
+  return button;
+}
+
+async function runWeeklyReportRequest(text) {
+  const panel = appendMessage("agent", "");
+  const turn = document.createElement("div");
+  turn.className = "agent-turn";
+  panel.append(turn);
+  setBusy(true, "正在生成 Bug 报告…");
+  const progress = label => {
+    const line = document.createElement("p");
+    line.textContent = label;
+    turn.append(line);
+    scrollChat();
+  };
+  try {
+    const reply = await weeklyAgent.handleMessage(text, { onProgress: progress });
+    agentMessage(reply, turn);
+    turn.append(weeklyReportJump());
+    scrollChat();
+  } catch (error) {
+    panel.classList.add("error");
+    appendMessageContent(turn, "报告生成失败：" + errorMessage(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
+// 首页场景 2 / 3：直接查 Linear，只回条数 + 条目概览，不生成周报。
+const bugPriorityNames = new Map([[1, "Urgent"], [2, "High"], [3, "Medium"], [4, "Low"], [0, "No priority"]]);
+
+function bugOverviewList(issues) {
+  const list = document.createElement("ul");
+  list.className = "match-list";
+  for (const issue of issues) {
+    const item = document.createElement("li");
+    item.className = "issue-match";
+    item.append(issueLink(issue, `${issue.identifier} · ${issue.title}`));
+    const meta = [issue.state?.name, bugPriorityNames.get(issue.priority)].filter(Boolean).join(" · ");
+    if (meta) {
+      const small = document.createElement("small");
+      small.textContent = meta;
+      item.append(small);
+    }
+    list.append(item);
+  }
+  return list;
+}
+
+async function runBugQuery(mode, existingPanel) {
+  const priorityOnly = mode === "priority";
+  const prompt = priorityOnly ? "查询 Urgent 与 High 级别的 Bug" : "查询未关闭的 Bug";
+  const scopeName = priorityOnly ? "Urgent / High 级别的未关闭 Bug" : "未关闭的 Bug";
+  if (!existingPanel) {
+    appendMessage("user", prompt);
+    history.push({ role: "user", text: prompt });
+  }
+  const panel = existingPanel || appendMessage("agent", "");
+  const turn = document.createElement("div");
+  turn.className = "agent-turn";
+  panel.classList.remove("error");
+  panel.append(turn);
+  setBusy(true, "正在读取 Linear 数据…");
+  try {
+    const { openBugFilters } = await getExtensionSettings();
+    const statuses = openBugFilters.statuses.length ? openBugFilters.statuses : DEFAULT_WEEKLY_OPEN_STATUSES;
+    const filter = {
+      and: [{ or: statuses.map(name => ({ state: { name: { eqIgnoreCase: name } } })) }]
+    };
+    if (priorityOnly) filter.priority = { in: [1, 2] };
+    const issues = await listLinearBugs(filter);
+    // Linear 端已按 filter 过滤，这里再兜一次，避免接口行为差异把低优先级条目带出来
+    const matched = priorityOnly ? issues.filter(issue => [1, 2].includes(issue.priority)) : issues;
+    const sorted = priorityOnly
+      ? weeklySortByPriority(matched)
+      : [...matched].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    const shown = sorted.slice(0, 10);
+    if (!sorted.length) {
+      agentMessage(`当前没有${scopeName}。`, turn);
+      return;
+    }
+    const details = document.createElement("div");
+    details.className = "bug-overview";
+    details.append(bugOverviewList(shown));
+    if (sorted.length > shown.length) {
+      const more = document.createElement("small");
+      more.textContent = `仅列出前 ${shown.length} 条，其余 ${sorted.length - shown.length} 条未展示。`;
+      details.append(more);
+    }
+    agentMessage(`当前共有 ${sorted.length} 条${scopeName}。`, turn, details);
+  } catch (error) {
+    panel.classList.add("error");
+    const retry = makeButton("重试查询", () => {
+      if (busy || submitted) return;
+      turn.remove();
+      void runBugQuery(mode, panel);
+    });
+    appendMessageContent(turn, "查询未完成：" + errorMessage(error), retry);
+  } finally {
+    setBusy(false);
+    scrollChat();
+  }
+}
+
 composeForm.addEventListener("submit", event => {
   event.preventDefault();
   const text = messageField.value.trim();
   if (busy || submitted || (!text && !pendingImages.length && !pendingNetwork.length)) return;
+  const forceReport = presetReportIntent;
+  presetReportIntent = false;
+  leaveHome();
   const evidence = [];
   if (pendingImages.length) {
     const count = pendingImages.length;
@@ -544,8 +790,13 @@ composeForm.addEventListener("submit", event => {
   pendingImages = [];
   pendingNetwork = [];
   messageField.value = "";
+  autosizeMessage();
   renderPendingImages();
   renderPendingNetwork();
+  if (typeof weeklyAgent !== "undefined" && (forceReport || weeklyAgent.isReportRequest(text))) {
+    void runWeeklyReportRequest(text);
+    return;
+  }
   if (matchingDecision) {
     agentMessage("已收到补充信息。查看相似 Issue后，可以选择继续起草。");
     return;
@@ -689,6 +940,7 @@ draftForm.addEventListener("submit", async event => {
 
 function resetConversation() {
   captureSequence++;
+  document.dispatchEvent(new Event("assistant-reset"));
   submitted = false;
   pageUrl = "";
   pendingImages = [];
@@ -706,14 +958,17 @@ function resetConversation() {
   syncAssigneePicker();
   draftForm.querySelectorAll("input, textarea, select").forEach(control => { control.disabled = false; });
   setBusy(false);
+  captureShotId = null;
+  setCaptureState("idle");
   draftForm.hidden = true;
   chat.append(draftForm);
   el("messages").querySelectorAll(".sent-image img").forEach(image => URL.revokeObjectURL(image.src));
   el("messages").replaceChildren();
-  el("welcome").hidden = false;
+  showHome();
   composeForm.hidden = false;
   messageField.value = "";
-  messageField.placeholder = "描述你遇到的问题…";
+  messageField.placeholder = "描述问题或粘贴报错截图，也可直接查询 Bug";
+  autosizeMessage();
   renderPendingImages();
   renderPendingNetwork();
 }
@@ -762,9 +1017,40 @@ el("templates-form").addEventListener("submit", async event => {
   el("template-error").hidden = !validation;
 });
 
+el("back-home").addEventListener("click", () => {
+  if (busy || submitted) return;
+  if (document.body.dataset.view === "weekly") {
+    if (typeof setWeeklyMode === "function") setWeeklyMode(false);
+    return;
+  }
+  // 只切回首页视图，对话和证据都保留，避免误点一下丢掉已抓的截图。
+  showHome();
+  el("chat").scrollTop = 0;
+});
+el("new-conversation").addEventListener("click", () => resetConversation());
+document.addEventListener("assistant-view-changed", syncHeader);
 el("close-panel").addEventListener("click", () => parentMessage("CLOSE_ASSISTANT_PANEL"));
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && !document.querySelector("dialog[open]")) parentMessage("CLOSE_ASSISTANT_PANEL");
+});
+for (const scene of document.querySelectorAll(".home-scene")) {
+  scene.addEventListener("click", () => {
+    if (busy || submitted) return;
+    if (scene.id === "scene-weekly") {
+      // 场景 1：生成周报，直接进入周报流程，不依赖关键词识别。
+      presetReportIntent = true;
+      messageField.value = "总结本周 Bug";
+      autosizeMessage();
+      composeForm.requestSubmit();
+      return;
+    }
+    void runBugQuery(scene.id === "scene-priority" ? "priority" : "open");
+  });
+}
+el("capture-evidence").addEventListener("click", () => {
+  if (busy || submitted || el("capture-evidence").disabled) return;
+  setCaptureState("busy");
+  parentMessage("RECAPTURE_PAGE");
 });
 el("add-image").addEventListener("click", () => el("image-files").click());
 el("image-files").addEventListener("change", event => {
@@ -782,11 +1068,13 @@ document.addEventListener("paste", event => {
 el("remove-network").addEventListener("click", () => {
   pendingNetwork = [];
   renderPendingNetwork();
+  // 删掉自动抓取的 Network 报错后同样允许重新抓一次。
+  if (el("capture-evidence").dataset.state === "done") setCaptureState("idle");
 });
 window.addEventListener("message", event => {
   if (event.source !== window.parent || (ancestorOrigin !== "*" && event.origin !== ancestorOrigin)) return;
   if (event.data?.type === "PANEL_HIDDEN") resetConversation();
-  if (event.data?.type === "PANEL_VISIBLE" && Number.isSafeInteger(event.data.id)) void capturePage(event.data.id);
+  if (event.data?.type === "PANEL_VISIBLE" && Number.isSafeInteger(event.data.id)) void onPanelVisible(event.data.id, event.data.capture === true);
   if (event.data?.type === "DISMISS_IMAGE_OVERLAY") {
     if (annotationDialog.open) saveAnnotation();
     if (imagePreviewDialog.open) imagePreviewDialog.close();
@@ -801,8 +1089,5 @@ chrome.storage.local.get("issueTemplates").then(({ issueTemplates }) => {
     };
   }
 }).catch(error => showNotice("读取模板失败：" + errorMessage(error)));
-loadLinearFields().then(renderFields).catch(error => {
-  const note = document.createElement("small");
-  note.textContent = "未能加载 Linear 字段：" + errorMessage(error);
-  draftForm.querySelector("header").after(note);
-});
+// 团队成员 / 状态 / 标签由 settings.js 在读取完设置后加载（需要先知道目标团队）
+
